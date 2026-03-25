@@ -1,0 +1,3 @@
+node_modules/
+react-app/backend/genapp.db
+react-app/frontend/dist/
