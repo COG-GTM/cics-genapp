@@ -42,29 +42,28 @@ def transactions() -> list[tuple[str, str]]:
     result = []
     for path in sorted(CNTL.glob("cdef12*.jcl")):
         text = read(path)
-        for tx, program in re.findall(
-            r"DEFINE\s+TRANSACTION\([^)]*?GROUP\([^)]*\).*?TRANSID\(([^)]+)\).*?"
-            r"PROGRAM\(([^)]+)\)", text, re.I | re.S,
+        for match in re.finditer(
+            r"DEFINE\s+TRANSACTION\(\s*([^)]+)\s*\)(.*?)(?=\n\s*DEFINE\s+|\Z)",
+            text,
+            re.I | re.S,
         ):
-            result.append((tx.strip(), program.strip()))
-        for match in re.finditer(r"DEFINE\s+TRANSACTION\((.*?)\)", text, re.I | re.S):
-            block = match.group(1)
-            tx = re.search(r"(?:TRANSID|NAME)\(([^)]+)\)", block, re.I)
-            program = re.search(r"PROGRAM\(([^)]+)\)", block, re.I)
+            tx = match.group(1).strip()
+            program = re.search(r"PROGRAM\(\s*([^)]+)\s*\)", match.group(2), re.I)
             if tx and program:
-                pair = (tx.group(1).strip(), program.group(1).strip())
+                pair = (tx, program.group(1).strip())
                 if pair not in result:
                     result.append(pair)
     return result
 
 
 def copybook_users() -> dict[str, list[str]]:
-    users: dict[str, list[str]] = {}
-    for path in sorted(SRC.glob("*")):
-        if path.suffix.lower() not in {".cbl", ".cpy"}:
-            continue
-        for copy in re.findall(r"\b(?:COPY|INCLUDE)\s+([A-Z0-9-]+)", read(path), re.I):
-            users.setdefault(copy.upper(), []).append(path.stem.upper())
+    users: dict[str, list[str]] = {path.stem.upper(): [] for path in SRC.glob("*.cpy")}
+    for path in sorted(SRC.glob("*.cbl")):
+        text = read(path)
+        for copy in re.findall(r"\b(?:COPY|INCLUDE)\s+([A-Z0-9-]+)", text, re.I):
+            name = copy.upper()
+            if name in users:
+                users[name].append(path.stem.upper())
     return {key: sorted(set(value)) for key, value in sorted(users.items())}
 
 
@@ -119,13 +118,21 @@ def render() -> str:
     links = [row for row in graph if row[1] in {"LINK", "XCTL"}]
     fanout: dict[str, int] = {}
     fanin: dict[str, int] = {}
-    for source, _, target in links:
+    for source, _, target in graph:
         fanout[source] = fanout.get(source, 0) + 1
         fanin[target] = fanin.get(target, 0) + 1
-    ranked = sorted(
-        ((name, fanout.get(name, 0), fanin.get(name, 0)) for name in {r["name"] for r in rows}),
-        key=lambda item: (item[1] + item[2], item[1], item[0]),
-    )
+    row_by_name = {str(row["name"]): row for row in rows}
+    store_weight = {"none": 0, "DB2": 2, "VSAM": 2, "both": 4}
+    ranked = []
+    for name, row in row_by_name.items():
+        fo, fi = fanout.get(name, 0), fanin.get(name, 0)
+        score = 2 * fo + 3 * fi + float(row["loc"]) / 100 + store_weight[str(row["store"])]
+        if name.startswith("LGTEST") or name in {"LGSETUP", "LGASTAT1"}:
+            score += 10
+        ranked.append((name, score, fo, fi))
+    ranked.sort(key=lambda item: (item[1], item[0]))
+    add_policy = row_by_name.get("LGAPOL01", {})
+    add_policy_db = row_by_name.get("LGAPDB01", {})
     out = [
         "# Airlift inventory",
         "",
@@ -156,14 +163,28 @@ def render() -> str:
         "",
         "## What is safe to lift first",
         "",
-        "Ranking uses a coupling metric of fan-out plus fan-in for CICS `LINK`/`XCTL` edges, "
-        "with data-store coupling as the tie-breaker (DB2/VSAM/both from the program scan). "
-        "Lower coupling is safer to lift first.",
+        "Ranking uses a lift-difficulty score: `2 × fan-out + 3 × fan-in + LOC/100 + "
+        "data-store weight`, counting `LINK`, `XCTL`, and static `CALL` edges. DB2/VSAM/both "
+        "add 2/2/4 points; test drivers and setup/statistics utilities add 10 points. "
+        "Lower scores are safer to lift first.",
         "",
-        "| Rank | Program | Fan-out | Fan-in |",
-        "|---:|---|---:|---:|",
+        "| Rank | Program | Score | Fan-out | Fan-in |",
+        "|---:|---|---:|---:|---:|",
     ]
-    out.extend(f"| {i} | `{name}` | {fo} | {fi} |" for i, (name, fo, fi) in enumerate(ranked, 1))
+    out.extend(
+        f"| {i} | `{name}` | {score:.2f} | {fo} | {fi} |"
+        for i, (name, score, fo, fi) in enumerate(ranked, 1)
+    )
+    out += [
+        "",
+        f"The add-policy slice is the first lift because `LGAPOL01` is {add_policy.get('loc', 0)} "
+        f"LOC with fan-out {fanout.get('LGAPOL01', 0)} and fan-in {fanin.get('LGAPOL01', 0)}, "
+        f"while `LGAPDB01` is {add_policy_db.get('loc', 0)} LOC with fan-out "
+        f"{fanout.get('LGAPDB01', 0)} and fan-in {fanin.get('LGAPDB01', 0)}. Both are "
+        "DB2-only service-boundary programs with no VSAM state; `LGAPOL01` is the narrow "
+        "entrypoint and `LGAPDB01` contains the isolated write path. Test drivers and "
+        "setup/statistics utilities are explicitly penalized rather than presented as lift candidates.",
+    ]
     out += [
         "",
         "## Service-boundary findings",

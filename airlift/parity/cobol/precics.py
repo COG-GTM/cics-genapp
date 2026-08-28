@@ -9,44 +9,6 @@ from pathlib import Path
 
 
 STUBS = {"LGAPVS01", "LGACVS01", "LGACDB02", "LGSTSQ"}
-TABLE_CODES = {
-    "POLICY": "P", "ENDOWMENT": "E", "HOUSE": "H", "MOTOR": "M",
-    "COMMERCIAL": "C", "CUSTOMER": "U",
-}
-COLUMN_CODES = {
-    "POLICYNUMBER": "PN", "CUSTOMERNUMBER": "CN", "ISSUEDATE": "ID", "EXPIRYDATE": "XD",
-    "POLICYTYPE": "PT", "LASTCHANGED": "LC", "BROKERID": "BR", "BROKERSREFERENCE": "RR",
-    "PAYMENT": "PY", "WITHPROFITS": "WP", "EQUITIES": "EQ", "MANAGEDFUND": "MF",
-    "FUNDNAME": "FN", "TERM": "TM", "SUMASSURED": "SA", "LIFEASSURED": "LA",
-    "PADDINGDATA": "PD", "PROPERTYTYPE": "PT", "BEDROOMS": "BD", "VALUE": "VA",
-    "HOUSENAME": "HN", "HOUSENUMBER": "HM", "POSTCODE": "PC", "MAKE": "MK",
-    "MODEL": "MD", "REGNUMBER": "RN", "COLOUR": "CO", "CC": "CC", "MANUFACTURED": "MN",
-    "PREMIUM": "PM", "ACCIDENTS": "AC", "YEAROFMANUFACTURE": "YM", "ADDRESS": "AD",
-    "LATITUDE": "LT", "LONGITUDE": "LG", "CUSTOMER": "CU", "PROPTYPE": "PR", "FIREPERIL": "FP",
-    "FIREPREMIUM": "FR", "CRIMEPERIL": "CP", "CRIMEPREMIUM": "CR", "FLOODPERIL": "DP",
-    "FLOODPREMIUM": "DR", "WEATHERPERIL": "TP", "WEATHERPREMIUM": "TR",
-    "STATUS": "ST", "REJECTREASON": "RJ", "REQUESTDATE": "QD", "STARTDATE": "SD",
-    "RENEWALDATE": "ND", "ZIPCODE": "ZP", "LATITUDEN": "LN", "LONGITUDEW": "LW",
-    "PROPERTYTYPE": "PR", "REJECTIONREASON": "RJ",
-    "FIRSTNAME": "F1", "LASTNAME": "F2", "DATEOFBIRTH": "DB",
-    "PHONEMOBILE": "PM", "PHONEHOME": "PH", "EMAILADDRESS": "EA",
-}
-NUMERIC = {
-    "DB2-CUSTOMERNUM-INT", "DB2-BROKERID-INT", "DB2-PAYMENT-INT",
-    "DB2-E-TERM-SINT", "DB2-E-SUMASSURED-INT", "DB2-H-BEDROOMS-SINT",
-    "DB2-H-VALUE-INT", "DB2-M-VALUE-INT", "DB2-M-CC-SINT",
-    "DB2-M-PREMIUM-INT", "DB2-M-ACCIDENTS-INT", "DB2-B-FIREPERIL-INT",
-    "DB2-B-FIREPREMIUM-INT", "DB2-B-CRIMEPERIL-INT", "DB2-B-CRIMEPREMIUM-INT",
-    "DB2-B-FLOODPERIL-INT", "DB2-B-FLOODPREMIUM-INT", "DB2-B-WEATHERPERIL-INT",
-    "DB2-B-WEATHERPREMIUM-INT", "DB2-B-STATUS-INT", "DB2-POLICYNUM-INT",
-    "DB2-C-POLICYNUM-INT",
-    "DB2-C-NUM-INT", "DB2-C-PAID-INT", "DB2-C-VALUE-INT",
-    "CA-PAYMENT", "CA-E-TERM", "CA-E-SUM-ASSURED", "CA-H-BEDROOMS",
-    "CA-H-VALUE", "CA-M-VALUE", "CA-M-CC", "CA-M-PREMIUM", "CA-M-ACCIDENTS",
-    "CA-B-FIREPERIL", "CA-B-FIREPREMIUM", "CA-B-CRIMEPERIL",
-    "CA-B-CRIMEPREMIUM", "CA-B-FLOODPERIL", "CA-B-FLOODPREMIUM",
-    "CA-B-WEATHERPERIL", "CA-B-WEATHERPREMIUM", "CA-B-STATUS",
-}
 
 
 def copybooks(text: str, source: Path) -> str:
@@ -67,45 +29,87 @@ def copybooks(text: str, source: Path) -> str:
     return text
 
 
+def declarations(text: str) -> dict[str, tuple[str, int]]:
+    result: dict[str, tuple[str, int]] = {}
+    pattern = re.compile(
+        r"(?im)^[ \t]+\d+\s+([A-Z0-9-]+).*?\bPIC\s+([+S-]?)([9XV])"
+        r"(?:\((\d+)\))?(?:\s+(?:USAGE\s+)?(COMP(?:-\d+)?|DISPLAY))?"
+    )
+    for match in pattern.finditer(text):
+        name = match.group(1).upper()
+        category = match.group(3).upper()
+        digits = int(match.group(4) or "1")
+        usage = (match.group(5) or "DISPLAY").upper()
+        if usage.startswith("COMP"):
+            width = 2 if digits <= 4 else 4 if digits <= 9 else 8
+            kind = "I"
+        elif category == "X":
+            width, kind = digits, "X"
+        elif category in {"9", "S", "V"}:
+            width, kind = digits, "X"
+        else:
+            raise ValueError(f"cannot resolve declaration for {name}")
+        result.setdefault(name, (kind, width))
+    return result
+
+
 def split_csv(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
-def tag(host: str) -> str:
+def host_metadata(host: str, fields: dict[str, tuple[str, int]]) -> tuple[str, int]:
     host = host.upper().replace(":", "")
-    if host in NUMERIC:
-        return "I"
     if host == "WS-VARY-FIELD":
-        return "V"
-    return "X"
+        if "WS-VARY-CHAR" not in fields:
+            raise ValueError("cannot resolve varchar storage for WS-VARY-FIELD")
+        return "V", fields["WS-VARY-CHAR"][1]
+    if host not in fields:
+        raise ValueError(f"cannot resolve SQL host variable {host}")
+    return fields[host]
 
 
-def sql_insert(match: re.Match[str]) -> str:
+def sql_call(table: str, column: str, kind: str, width: int, value: str) -> str:
+    return "\n".join((
+        "           CALL 'SQLPUT' USING",
+        f"      -        '{table}' '{column}' '{kind}' '{width}'",
+        f"      -        {value}",
+    ))
+
+
+def sql_insert(match: re.Match[str], fields: dict[str, tuple[str, int]]) -> str:
     table = match.group(1).upper()
     cols = split_csv(match.group(2))
     values = split_csv(re.sub(r"\s+", " ", match.group(3)).strip())
+    if not re.fullmatch(r"[A-Z0-9_-]+", table) or not cols:
+        raise ValueError(f"cannot resolve SQL table {table}")
+    if len(cols) != len(values):
+        raise ValueError(f"SQL column/value count mismatch for {table}")
     lines = []
     for column, value in zip(cols, values):
         column = column.upper()
+        if not re.fullmatch(r"[A-Z0-9_-]+", column):
+            raise ValueError(f"cannot resolve SQL column {column}")
         value = value.strip()
         if value.upper() == "DEFAULT":
-            lines.append(f"CALL 'SQLPUT' USING '{TABLE_CODES[table]}' '{COLUMN_CODES[column]}' 'D' 'DEFAULT'")
+            lines.append(sql_call(table, column, "D", 0, "'DEFAULT'"))
         elif value.upper() == "CURRENT TIMESTAMP":
-            lines.append(f"CALL 'SQLPUT' USING '{TABLE_CODES[table]}' '{COLUMN_CODES[column]}' 'T' 'CURRENT'")
+            lines.append(sql_call(table, column, "T", 0, "'CURRENT'"))
         else:
             host = value.lstrip(":").upper()
-            lines.append(f"CALL 'SQLPUT' USING '{TABLE_CODES[table]}' '{COLUMN_CODES[column]}' '{tag(host)}' {host}")
-    lines.append(f"CALL 'SQLEXEC' USING '{TABLE_CODES[table]}' SQLCODE")
-    return "\n".join("           " + line for line in lines)
+            kind, width = host_metadata(host, fields)
+            lines.append(sql_call(table, column, kind, width, host))
+    lines.append(f"           CALL 'SQLEXEC' USING '{table}' SQLCODE")
+    return "\n".join(lines)
 
 
 def preprocess(text: str, source: Path, driver: bool = False) -> str:
     text = re.sub(r"(?im)^[ \t]*PROCESS SQL[ \t]*\.?[ \t]*$", "", text)
     text = copybooks(text, source)
+    fields = declarations(text)
     text = re.sub(
         r"(?ims)^[ \t]*EXEC\s+SQL\s+INSERT\s+INTO\s+([A-Z0-9_-]+)\s*"
         r"\(\s*(.*?)\s*\)\s*VALUES\s*\(\s*(.*?)\s*\)\s*END-EXEC",
-        sql_insert,
+        lambda match: sql_insert(match, fields),
         text,
     )
     text = re.sub(
@@ -131,7 +135,8 @@ def preprocess(text: str, source: Path, driver: bool = False) -> str:
     )
     text = re.sub(
         r"(?is)EXEC\s+CICS\s+ABEND\s+ABCODE\s*\(\s*'([^']+)'\s*\).*?END-EXEC",
-        lambda m: f"CALL 'CICSABEND' USING '{m.group(1)}'",
+        lambda m: f"CALL 'CICSABEND' USING '{m.group(1)}'\n"
+                  "           GOBACK",
         text,
     )
     text = re.sub(r"(?is)EXEC\s+CICS\s+RETURN\s+END-EXEC", "GOBACK", text)
@@ -162,6 +167,12 @@ def preprocess(text: str, source: Path, driver: bool = False) -> str:
     )
     text = re.sub(r"\bDFHRESP\s*\(\s*NORMAL\s*\)", "0", text, flags=re.I)
     if not driver:
+        text = re.sub(
+            r"(?im)^(\s*PROGRAM-ID\.\s+[A-Z0-9_-]+)\s*\.\s*$",
+            r"\1 IS INITIAL.",
+            text,
+            count=1,
+        )
         eib_block = (
             "       01 DFHEIBLK IS EXTERNAL.\n"
             "          03 EIBCALEN PIC S9(4) COMP.\n"
@@ -181,13 +192,6 @@ def preprocess(text: str, source: Path, driver: bool = False) -> str:
             text,
             count=1,
         )
-        if "WS-REQUIRED-CA-LEN" in text:
-            text = text.replace(
-                "PROCEDURE DIVISION USING DFHCOMMAREA.",
-                "PROCEDURE DIVISION USING DFHCOMMAREA.\n"
-                "           MOVE ZERO TO WS-REQUIRED-CA-LEN.",
-                1,
-            )
     return text
 
 

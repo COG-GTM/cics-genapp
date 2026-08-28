@@ -4,7 +4,7 @@ BASE_SRC := $(ROOT)/base/src
 COBC := cobc
 COBFLAGS := -std=ibm -fbinary-truncate
 
-.PHONY: setup inventory test verify-reference verify clean
+.PHONY: setup inventory order-check test verify-reference verify clean
 
 setup: $(BUILD)/airdrv $(BUILD)/lgacus01.o $(BUILD)/lgacdb01.o
 	@python3 parity/fixtures/generate.py
@@ -42,6 +42,9 @@ $(BUILD)/airdrv: $(BUILD)/airdrv.o $(BUILD)/lgapol01.o $(BUILD)/lgapdb01.o $(BUI
 
 inventory:
 	python3 tools/inventory.py
+
+order-check: $(BUILD)/airdrv
+	@python3 parity/order_check.py
 
 test:
 	@echo 'mirror tests are deferred to the Java handoff'
