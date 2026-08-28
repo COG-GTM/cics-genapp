@@ -36,11 +36,42 @@ def compare(left: list[dict[str, str]], right: list[dict[str, str]]) -> int:
     for key in fields:
         if lmap.get(key) != rmap.get(key):
             mismatches[key] = (lmap.get(key, "<missing>"), rmap.get(key, "<missing>"))
+    trap_counts = {"T1": 0, "T2": 0, "T3": 0, "T4": 0, "unclassified": 0}
     for (fixture, field), (a, b) in sorted(mismatches.items()):
-        print(f"{fixture}/{field}: {a} != {b}")
+        trap = trap_for(field)
+        trap_counts[trap] += 1
+        print(f"{fixture}/{field} [{trap}]: {display(a)} != {display(b)}")
+    print("mismatches by trap:")
+    for trap in ("T1", "T2", "T3", "T4", "unclassified"):
+        print(f"{trap}={trap_counts[trap]}")
+    print(f"total mismatches={len(mismatches)}")
     matched = len(fields) - len(mismatches)
     print(f"{matched}/{len(fields)} fields at parity")
     return 0 if not mismatches else 1
+
+
+def trap_for(field: str) -> str:
+    if field in {"bind:POLICY.CUSTOMERNUMBER", "bind:POLICY.BROKERID"}:
+        return "T1"
+    if field == "bind:ENDOWMENT.PADDINGDATA":
+        return "T2"
+    if field in {
+        "bind:POLICY.BROKERSREFERENCE",
+        "bind:MOTOR.MAKE",
+        "bind:MOTOR.MODEL",
+        "bind:MOTOR.REGNUMBER",
+        "bind:MOTOR.COLOUR",
+    }:
+        return "T3"
+    if field in {"return-code"}:
+        return "T4"
+    return "unclassified"
+
+
+def display(value: str) -> str:
+    if len(value) <= 180:
+        return value
+    return f"{value[:160]}...<{len(value)} chars>"
 
 
 def main() -> None:

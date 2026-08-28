@@ -5,10 +5,11 @@
 
 static FILE *out;
 static int fixture;
+static int identity = 1000000;
 static int last_identity;
 static char abend[5] = "";
 static char current_table[32];
-static char binds[64][256];
+static char binds[64][8400];
 static int bind_count;
 
 static void open_output(void) {
@@ -78,7 +79,7 @@ void cicsgetcounter(const char *name, const char *pool, int *value, int *resp) {
 }
 void sqlput(const char *table, const char *column, const char *type,
             const char *length_text, const void *value) {
-    char item[256], val[180];
+    char item[8400], val[8200];
     int width = atoi(length_text);
     strncpy(current_table, table, sizeof(current_table) - 1);
     current_table[sizeof(current_table) - 1] = 0;
@@ -114,7 +115,7 @@ void sqlexec(const char *table, int *sqlcode) {
         int result = (customer && (customer < 100000001 || customer > 100000100)) ? -530 : 0;
         put_number((char *)sqlcode, 4, result);
         if (result == 0 && !strncmp(table, "POLICY", 6))
-            last_identity = 1000000 + customer;
+            last_identity = ++identity;
     }
     open_output();
     fprintf(out, "SQL\t%d\t%s\t%d\n", fixture, table, fixed_number((const char *)sqlcode, 4));

@@ -24,6 +24,10 @@ def run(label: str, records: list[str]) -> list[str]:
         parts = line.split("\t")
         if len(parts) > 1:
             parts[1] = ""
+        if parts[0] == "RESULT" and len(parts) > 3:
+            parts[3] = ""
+        if parts[0] == "BIND" and len(parts) > 2 and parts[2].endswith(".POLICYNUMBER"):
+            parts[3] = parts[3].split("=", 1)[0] + "="
         rows.append("\t".join(parts))
     return sorted(rows)
 

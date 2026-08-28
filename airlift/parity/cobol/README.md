@@ -6,10 +6,14 @@ This harness compiles copies of the real `base/src/lgapol01.cbl`,
 the small C shim. The policy and customer business arithmetic remains the real
 COBOL source.
 
-The shim records SQL bind calls, deterministic identity values, a fixed
+The shim records SQL bind calls, monotonic identity values, a fixed
 `LASTCHANGED`, and the returned code. VSAM (`LGAPVS01`, `LGACVS01`), customer
 security (`LGACDB02`), and transient-data-queue (`LGSTSQ`) side effects are
 outside this lifted slice and are no-op stub calls.
+
+The identity sequence is deliberately order-dependent, just like the DB2
+identity column. The fixture-order regression excludes the identity-derived
+policy-number fields while comparing all other observable fields.
 
 ## GnuCOBOL truncation result
 

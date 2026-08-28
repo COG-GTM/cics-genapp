@@ -47,10 +47,15 @@ order-check: $(BUILD)/airdrv
 	@python3 parity/order_check.py
 
 test:
-	@echo 'mirror tests are deferred to the Java handoff'
+	mvn -q -f mirror/pom.xml verify
 verify-reference:
 	@echo 'reference harness is deferred to the Java handoff'
 verify:
-	@echo 'add-policy parity is deferred to the Java handoff'
+	$(MAKE) setup
+	@cd "$(BUILD)" && AIRLIFT_OUTPUT="$(BUILD)/cobol-output.tsv" ./airdrv
+	mvn -q -f mirror/pom.xml -DskipTests exec:java \
+		-Dexec.mainClass=com.coggtm.airlift.mirror.MirrorCli \
+		-Dexec.args="$(BUILD)/airlift-fixtures.dat $(BUILD)/java-output.tsv"
+	python3 parity/diff.py "$(BUILD)/cobol-output.tsv" "$(BUILD)/java-output.tsv"
 clean:
 	rm -rf "$(BUILD)"
