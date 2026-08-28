@@ -91,14 +91,16 @@ public final class MirrorEngine {
             return result(fixture, "98", "0000000000", "", "", output);
         }
         int required = requiredLength(requestId);
-        // AIRLIFT-TRAP-4: base/src/lgapdb01.cbl:184-213 checks request-id before length.
-        if (required == 0 || length < required) {
-            // The naive rewrite collapses an unknown request id into "commarea too short".
+        if (required == 0) {
+            return result(fixture, "99", "0000000000", "", "", output);
+        }
+        if (length < required) {
             return result(fixture, "98", "0000000000", "", "", output);
         }
 
         var binds = new ArrayList<Bind>();
-        long customer = CommareaCodec.decodeZoned(image, descriptor("CA-CUSTOMER-NUM"));
+        long customer = CommareaCodec.moveZonedToComp(
+                CommareaCodec.decodeChar(image, descriptor("CA-CUSTOMER-NUM")), 9);
         int sqlCode;
         long policyNumber;
         String lastChanged = "";
@@ -151,8 +153,8 @@ public final class MirrorEngine {
     private long insertPolicy(byte[] image, List<Bind> binds, long customer) throws SQLException {
         var issueDate = charValue(image, "CA-ISSUE-DATE", null);
         var expiryDate = charValue(image, "CA-EXPIRY-DATE", null);
-        // AIRLIFT-TRAP-1: base/src/lgapdb01.cbl:176 and :264 move PIC 9(10) to PIC S9(9) COMP.
-        var broker = rawNumber(image, "CA-BROKERID");
+        var broker = CommareaCodec.moveZonedToComp(
+                CommareaCodec.decodeChar(image, descriptor("CA-BROKERID")), 9);
         var reference = charValue(image, "CA-BROKERSREF", "BROKERSREFERENCE");
         var payment = numberValue(image, "CA-PAYMENT");
         binds.add(new Bind("POLICY", "POLICYNUMBER", "DEFAULT"));
@@ -223,12 +225,8 @@ public final class MirrorEngine {
                 binds.add(new Bind("ENDOWMENT", "TERM", Integer.toString(numberValue(image, "CA-E-TERM"))));
                 binds.add(new Bind("ENDOWMENT", "SUMASSURED", Integer.toString(numberValue(image, "CA-E-SUM-ASSURED"))));
                 binds.add(charBind(image, "LIFEASSURED", "CA-E-LIFE-ASSURED"));
-                int padding = Math.max(0, length - (28 + 124));
-                // AIRLIFT-TRAP-2: base/src/lgapdb01.cbl:339-345 copies exactly
-                // EIBCALEN - WS-REQUIRED-CA-LEN bytes; this rewrite treats that
-                // length as exclusive and copies one byte fewer.
-                int mirrorPadding = Math.max(0, padding - 1);
-                if (padding > 0) {
+                int mirrorPadding = Math.max(0, length - (28 + 124));
+                if (mirrorPadding > 0) {
                     binds.add(new Bind("ENDOWMENT", "PADDINGDATA",
                             mirrorPadding + ":" + hexRange(image, 152, mirrorPadding)));
                 }
@@ -371,16 +369,7 @@ public final class MirrorEngine {
     private String charValue(byte[] image, String name, String trapColumn) {
         var descriptor = descriptor(name);
         var value = CommareaCodec.decodeChar(image, descriptor);
-        if (trapColumn != null && List.of("BROKERSREFERENCE", "MAKE", "MODEL", "REGNUMBER", "COLOUR")
-                .contains(trapColumn)) {
-            // AIRLIFT-TRAP-3: base/src/lgapdb01.cbl:269-287 binds fixed CHAR widths including blanks.
-            return value.stripTrailing();
-        }
         return value;
-    }
-
-    private long rawNumber(byte[] image, String name) {
-        return CommareaCodec.decodeZoned(image, descriptor(name));
     }
 
     private int numberValue(byte[] image, String name) {
