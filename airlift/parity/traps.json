@@ -1,0 +1,31 @@
+{
+  "T1": {
+    "citation": "base/src/lgapdb01.cbl:176 and :264 move PIC 9(10) to PIC S9(9) COMP.",
+    "fields": [
+      "bind:POLICY.CUSTOMERNUMBER",
+      "bind:POLICY.BROKERID"
+    ]
+  },
+  "T2": {
+    "citation": "base/src/lgapdb01.cbl:339-345 takes EIBCALEN-required bytes inclusively.",
+    "fields": [
+      "bind:ENDOWMENT.PADDINGDATA"
+    ]
+  },
+  "T3": {
+    "citation": "base/src/lgapdb01.cbl:269-287 binds fixed CHAR widths including blanks.",
+    "fields": [
+      "bind:POLICY.BROKERSREFERENCE",
+      "bind:MOTOR.MAKE",
+      "bind:MOTOR.MODEL",
+      "bind:MOTOR.REGNUMBER",
+      "bind:MOTOR.COLOUR"
+    ]
+  },
+  "T4": {
+    "citation": "base/src/lgapdb01.cbl:184-213 checks request-id before length.",
+    "fields": [
+      "return-code"
+    ]
+  }
+}

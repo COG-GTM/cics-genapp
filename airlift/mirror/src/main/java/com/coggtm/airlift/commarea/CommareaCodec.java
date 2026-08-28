@@ -73,6 +73,18 @@ public final class CommareaCodec {
                     field("CA-B-RejectReason", "X(255)", 947, 255, FieldDescriptor.Kind.CHAR)
             )
     );
+    private static final List<FieldDescriptor> CUSTOMER = view(
+            field("CA-FIRST-NAME", "X(10)", 18, 10, FieldDescriptor.Kind.CHAR),
+            field("CA-LAST-NAME", "X(20)", 28, 20, FieldDescriptor.Kind.CHAR),
+            field("CA-DOB", "X(10)", 48, 10, FieldDescriptor.Kind.CHAR),
+            field("CA-HOUSE-NAME", "X(20)", 58, 20, FieldDescriptor.Kind.CHAR),
+            field("CA-HOUSE-NUM", "X(4)", 78, 4, FieldDescriptor.Kind.CHAR),
+            field("CA-POSTCODE", "X(8)", 82, 8, FieldDescriptor.Kind.CHAR),
+            field("CA-NUM-POLICIES", "9(3)", 90, 3, FieldDescriptor.Kind.ZONED),
+            field("CA-PHONE-MOBILE", "X(20)", 93, 20, FieldDescriptor.Kind.CHAR),
+            field("CA-PHONE-HOME", "X(20)", 113, 20, FieldDescriptor.Kind.CHAR),
+            field("CA-EMAIL-ADDRESS", "X(100)", 133, 100, FieldDescriptor.Kind.CHAR)
+    );
 
     private static FieldDescriptor field(String name, String pic, int offset, int length,
                                          FieldDescriptor.Kind kind) {
@@ -86,6 +98,9 @@ public final class CommareaCodec {
     }
 
     public static List<FieldDescriptor> descriptors(String requestId) {
+        if ("02ACUS".equals(requestId)) {
+            return CUSTOMER;
+        }
         return VIEWS.getOrDefault(requestId, COMMON);
     }
 

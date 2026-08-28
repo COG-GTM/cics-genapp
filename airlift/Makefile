@@ -6,8 +6,9 @@ COBFLAGS := -std=ibm -fbinary-truncate
 
 .PHONY: setup inventory order-check test verify-reference verify clean
 
-setup: $(BUILD)/airdrv $(BUILD)/lgacus01.o $(BUILD)/lgacdb01.o
+setup: $(BUILD)/airdrv $(BUILD)/custdrv $(BUILD)/lgacus01.o $(BUILD)/lgacdb01.o
 	@python3 parity/fixtures/generate.py
+	@python3 parity/fixtures/generate_customer.py
 	@printf 'Airlift setup complete\n'
 
 $(BUILD):
@@ -39,6 +40,13 @@ $(BUILD)/airdrv.o: $(BUILD)/airdrv.cbl $(BUILD)/lgapol01.cbl
 $(BUILD)/airdrv: $(BUILD)/airdrv.o $(BUILD)/lgapol01.o $(BUILD)/lgapdb01.o $(BUILD)/shim.o
 	$(COBC) $(COBFLAGS) -x -o "$@" "$(BUILD)/airdrv.cbl" \
 		"$(BUILD)/lgapol01.o" "$(BUILD)/lgapdb01.o" "$(BUILD)/shim.o"
+$(BUILD)/custdrv.cbl: parity/cobol/driver/customerdrv.cbl parity/cobol/precics.py | $(BUILD)
+	python3 parity/cobol/precics.py "$<" "$@" --base-src "$(BASE_SRC)" --driver
+$(BUILD)/custdrv.o: $(BUILD)/custdrv.cbl
+	$(COBC) -c $(COBFLAGS) -o "$@" "$<"
+$(BUILD)/custdrv: $(BUILD)/custdrv.o $(BUILD)/lgacus01.o $(BUILD)/lgacdb01.o $(BUILD)/shim.o
+	$(COBC) $(COBFLAGS) -x -o "$@" "$(BUILD)/custdrv.cbl" \
+		"$(BUILD)/lgacus01.o" "$(BUILD)/lgacdb01.o" "$(BUILD)/shim.o"
 
 inventory:
 	python3 tools/inventory.py
@@ -49,13 +57,24 @@ order-check: $(BUILD)/airdrv
 test:
 	mvn -q -f mirror/pom.xml verify
 verify-reference:
-	@echo 'reference harness is deferred to the Java handoff'
+	$(MAKE) setup
+	@cd "$(BUILD)" && AIRLIFT_OUTPUT="$(BUILD)/customer-cobol-output.tsv" ./custdrv
+	mvn -q -f mirror/pom.xml -DskipTests exec:java \
+		-Dexec.mainClass=com.coggtm.airlift.mirror.ReferenceCli \
+		-Dexec.args="$(BUILD)/customer-fixtures.dat $(BUILD)/customer-java-output.tsv"
+	python3 parity/diff.py "$(BUILD)/customer-cobol-output.tsv" "$(BUILD)/customer-java-output.tsv"
 verify:
 	$(MAKE) setup
 	@cd "$(BUILD)" && AIRLIFT_OUTPUT="$(BUILD)/cobol-output.tsv" ./airdrv
 	mvn -q -f mirror/pom.xml -DskipTests exec:java \
 		-Dexec.mainClass=com.coggtm.airlift.mirror.MirrorCli \
 		-Dexec.args="$(BUILD)/airlift-fixtures.dat $(BUILD)/java-output.tsv"
-	python3 parity/diff.py "$(BUILD)/cobol-output.tsv" "$(BUILD)/java-output.tsv"
+	@set +e; python3 parity/diff.py "$(BUILD)/cobol-output.tsv" "$(BUILD)/java-output.tsv"; \
+	diff_status=$$?; \
+	python3 parity/present_traps.py "$(BUILD)/cobol-output.tsv" "$(BUILD)/java-output.tsv" \
+		--manifest parity/traps.json; \
+	trap_status=$$?; \
+	if [ $$diff_status -ne 0 ]; then exit $$diff_status; fi; \
+	exit $$trap_status
 clean:
 	rm -rf "$(BUILD)"

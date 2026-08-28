@@ -81,7 +81,7 @@ public final class MirrorEngine {
     public MirrorResult process(int fixture, int length, byte[] image) {
         var requestId = charValue(image, "CA-REQUEST-ID", null);
         if (length == 0) {
-            return result(fixture, "0", "0000000000", "LGCA");
+            return result(fixture, "00", "0000000000", "LGCA");
         }
         if (length < HEADER_LENGTH) {
             return result(fixture, "98", "0000000000", "");
@@ -89,7 +89,8 @@ public final class MirrorEngine {
         int required = requiredLength(requestId);
         // AIRLIFT-TRAP-4: base/src/lgapdb01.cbl:184-213 checks request-id before length.
         if (required == 0 || length < required) {
-            return result(fixture, required == 0 ? "98" : "98", "0000000000", "");
+            // The naive rewrite collapses an unknown request id into "commarea too short".
+            return result(fixture, "98", "0000000000", "");
         }
 
         var binds = new ArrayList<Bind>();
@@ -114,7 +115,7 @@ public final class MirrorEngine {
             return result(fixture, "70", "0000000000", "");
         }
         if (sqlCode != 0) {
-            return result(fixture, "90", "0000000000", "LGSQ");
+            return result(fixture, "90", "0000000000", "");
         }
 
         var specific = new ArrayList<Bind>();
