@@ -44,11 +44,15 @@ four deliberately planted naive-rewrite traps and therefore exits nonzero.
 Success looks like:
 
 ```text
-6683/7258 fields at parity
+make verify-reference  ->  286/286 fields at parity      (exit 0)
+make verify            ->  6683/7258 fields at parity     (exit 1)
 ```
 
-That is the trapped policy run: it reports 575 intentional mismatches. The
-control run must instead report `N/N fields at parity` and exit zero.
+Both lines together are the point. The control slice proves the harness
+detects nothing when the two sides agree; the policy slice then reports 575
+mismatches, all attributable to the four planted traps, on a mirror whose own
+build and unit tests are green. A green build with 575 wrong answers is the
+failure mode a naive rewrite actually ships.
 
 ## The four visible traps
 
