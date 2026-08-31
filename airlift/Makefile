@@ -58,6 +58,7 @@ test:
 	mvn -q -f mirror/pom.xml verify
 verify-reference:
 	$(MAKE) setup
+	@rm -f "$(BUILD)/customer-cobol-output.tsv" "$(BUILD)/customer-java-output.tsv"
 	@cd "$(BUILD)" && AIRLIFT_OUTPUT="$(BUILD)/customer-cobol-output.tsv" ./custdrv
 	mvn -q -f mirror/pom.xml -DskipTests exec:java \
 		-Dexec.mainClass=com.coggtm.airlift.mirror.ReferenceCli \
@@ -65,6 +66,7 @@ verify-reference:
 	python3 parity/diff.py "$(BUILD)/customer-cobol-output.tsv" "$(BUILD)/customer-java-output.tsv"
 verify:
 	$(MAKE) setup
+	@rm -f "$(BUILD)/cobol-output.tsv" "$(BUILD)/java-output.tsv"
 	@cd "$(BUILD)" && AIRLIFT_OUTPUT="$(BUILD)/cobol-output.tsv" ./airdrv
 	mvn -q -f mirror/pom.xml -DskipTests exec:java \
 		-Dexec.mainClass=com.coggtm.airlift.mirror.MirrorCli \
