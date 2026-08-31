@@ -40,8 +40,9 @@ runtime value.
 
 - **T1:** apply `moveZonedToComp(customerOrBroker, 9)` before binding the
   ten-digit COMMAREA value, matching `base/src/lgapdb01.cbl:176` and `:264`.
-- **T2:** bind exactly `EIBCALEN - requiredLength` endowment bytes, matching
-  `base/src/lgapdb01.cbl:339-345`.
+- **T2:** COBOL copies exactly `EIBCALEN - WS-REQUIRED-CA-LEN` bytes; the
+  naive rewrite treats that length as exclusive and copies one byte fewer,
+  matching `base/src/lgapdb01.cbl:339-345`.
 - **T3:** preserve the complete fixed-width CHAR value, including trailing
   blanks, matching `base/src/lgapdb01.cbl:269-287`.
 - **T4:** evaluate unknown request IDs before the length check and retain the

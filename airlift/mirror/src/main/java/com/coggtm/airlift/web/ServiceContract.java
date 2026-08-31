@@ -38,7 +38,16 @@ public final class ServiceContract {
 
     private static Map<String, String> parseXml(byte[] body) {
         try {
-            var document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            var factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setXIncludeAware(false);
+            factory.setExpandEntityReferences(false);
+            factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
+            factory.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "");
+            var document = factory.newDocumentBuilder()
                     .parse(new ByteArrayInputStream(body));
             var result = new LinkedHashMap<String, String>();
             var children = document.getDocumentElement().getChildNodes();
@@ -62,7 +71,8 @@ public final class ServiceContract {
             if (value == null) {
                 continue;
             }
-            if (descriptor.kind() == FieldDescriptor.Kind.ZONED) {
+            if (descriptor.kind() == FieldDescriptor.Kind.ZONED
+                    && !isCommercialTextField(requestId, descriptor)) {
                 CommareaCodec.encodeZoned(image, descriptor, Long.parseLong(value.trim()));
             } else {
                 CommareaCodec.encodeChar(image, descriptor, value);
@@ -85,10 +95,13 @@ public final class ServiceContract {
     }
 
     public static String render(String contentType, String requestId, Map<String, String> values,
-                                String returnCode, String policyNumber) {
+                                String returnCode, String policyNumber, String lastChanged) {
         var response = new LinkedHashMap<>(values);
         response.put("returnCode", returnCode);
         response.put("policyNum", policyNumber);
+        if (!lastChanged.isEmpty()) {
+            response.put("lastchanged", lastChanged);
+        }
         if (contentType.toLowerCase(Locale.ROOT).contains("xml")) {
             var body = new StringBuilder("<response>");
             response.forEach((key, value) -> body.append('<').append(key).append('>')
@@ -105,6 +118,12 @@ public final class ServiceContract {
     private static String escapeXml(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
+    private static boolean isCommercialTextField(String requestId, FieldDescriptor descriptor) {
+        return "01ACOM".equals(requestId)
+                && descriptor.name().matches("CA-B-(FirePeril|FirePremium|CrimePeril|CrimePremium|"
+                + "FloodPeril|FloodPremium|WeatherPeril|WeatherPremium|Status)");
     }
 
     private ServiceContract() {

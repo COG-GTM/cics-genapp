@@ -6,6 +6,7 @@
 static FILE *out;
 static int fixture;
 static int identity = 1000000;
+static int customer_identity = 100000000;
 static int last_identity;
 static char abend[5] = "";
 static char current_table[32];
@@ -73,7 +74,13 @@ void cicsformattime(int *v, char *date, char *time) {
     (void)v; memcpy(date, "01012024", 8); memcpy(time, "000000", 6);
 }
 void cicsgetcounter(const char *name, const char *pool, int *value, int *resp) {
-    (void)name; (void)pool;
+    (void)pool;
+    if (!strncmp(name, "GENACUSTNUM", 11)) {
+        /* The reference harness deliberately exercises LGACDB01's DB2 identity path. */
+        put_number((char *)value, 4, 0);
+        put_number((char *)resp, 4, 1);
+        return;
+    }
     put_number((char *)value, 4, 100000001 + fixture);
     put_number((char *)resp, 4, 0);
 }
@@ -107,15 +114,19 @@ void sqlput(const char *table, const char *column, const char *type,
     save_bind(table, column, item);
 }
 void sqlexec(const char *table, int *sqlcode) {
-    int customer = 0, i;
+    int customer = 0, has_customer_number = 0, i;
     for (i = 0; i < bind_count; i++)
-        if (strstr(binds[i], ".CUSTOMERNUMBER\tCUSTOMERNUMBER="))
+        if (strstr(binds[i], ".CUSTOMERNUMBER\tCUSTOMERNUMBER=")) {
             customer = atoi(strrchr(binds[i], '=') + 1);
+            has_customer_number = strstr(binds[i], "CUSTOMERNUMBER=DEFAULT") == NULL;
+        }
     {
         int result = (customer && (customer < 100000001 || customer > 100000100)) ? -530 : 0;
         put_number((char *)sqlcode, 4, result);
         if (result == 0 && !strncmp(table, "POLICY", 6))
             last_identity = ++identity;
+        if (result == 0 && !strncmp(table, "CUSTOMER", 8) && !has_customer_number)
+            last_identity = ++customer_identity;
     }
     open_output();
     fprintf(out, "SQL\t%d\t%s\t%d\n", fixture, table, fixed_number((const char *)sqlcode, 4));

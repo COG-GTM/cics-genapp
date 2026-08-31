@@ -24,6 +24,11 @@ of `LGAPOL01`/`LGAPDB01`.
 found it is the Business Monitor statistics collector: it records GENA
 counters in a TSQ and does not dispatch policy or customer services.
 
+For the customer control slice, the harness deliberately exercises the
+DB2-identity path in `LGACDB01` rather than the optional CICS named-counter
+path. H2 assigns each generated customer number from its identity sequence;
+this is an explicit harness choice, not a fixture-derived shortcut.
+
 ## Quick start
 
 The complete run is credential-free and normally takes less than five
@@ -60,7 +65,8 @@ The mirror intentionally differs from COBOL in four auditable places:
 
 1. T1 keeps all ten customer/broker digits instead of the low-order nine
    retained by the COBOL `PIC 9(10)` to `PIC S9(9) COMP` move.
-2. T2 uses an exclusive, off-by-one endowment padding length.
+2. T2's naive rewrite treats the endowment length as exclusive and copies one
+   byte fewer; COBOL copies exactly `EIBCALEN - WS-REQUIRED-CA-LEN` bytes.
 3. T3 trims trailing blanks from fixed-width character values.
 4. T4 checks length before request-id and emits a non-zoned zero in one path.
 

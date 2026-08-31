@@ -7,7 +7,7 @@
     ]
   },
   "T2": {
-    "citation": "base/src/lgapdb01.cbl:339-345 takes EIBCALEN-required bytes inclusively.",
+    "citation": "base/src/lgapdb01.cbl:339-345 copies exactly EIBCALEN - WS-REQUIRED-CA-LEN bytes; the naive rewrite treats that length as exclusive and copies one byte fewer.",
     "fields": [
       "bind:ENDOWMENT.PADDINGDATA"
     ]

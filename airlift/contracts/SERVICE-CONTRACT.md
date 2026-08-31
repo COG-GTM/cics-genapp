@@ -18,8 +18,12 @@ The `SOAIP*1` structures are not the COMMAREA. `SOAIPM1` flattens REDEFINES,
 omits `CA-REQUEST-SPECIFIC`, and uses `CA-M-FILLER PIC X(30000)` instead of
 the COMMAREA motor filler. `SOAIPB1` re-types peril and premium fields as
 character fields (`PIC X(4)`/`PIC X(8)`) where `lgcmarea.cpy` uses zoned
-numeric fields. The mapping preserves the bytes expected by COBOL, including
-service values such as `"  12"` and `"12  "` entering a numeric COMMAREA slot.
+numeric fields. Specifically, `base/src/soaipb1.cpy:23-31` declares the
+commercial peril, premium, and status service fields as `PIC X`, while
+`base/src/lgcmarea.cpy:84-92` declares the corresponding COMMAREA slots as
+`PIC 9(4)`/`PIC 9(8)`. The mapping therefore preserves the exact fixed-width
+service bytes expected by COBOL, including leading blanks, trailing blanks,
+and all-blank values.
 
 The service layer maps into the COMMAREA layer; return code and policy number
 come back through that image rather than being invented by the HTTP layer.

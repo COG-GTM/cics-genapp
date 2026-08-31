@@ -10,21 +10,30 @@ from pathlib import Path
 
 def parse(path: Path) -> list[dict[str, str]]:
     rows = []
+    occurrences: dict[tuple[str, str], int] = {}
+
+    def add(field: str, value: str, fixture: str) -> None:
+        logical_key = (fixture, field)
+        occurrence = occurrences.get(logical_key, 0) + 1
+        occurrences[logical_key] = occurrence
+        key = fixture if occurrence == 1 else f"{fixture}#{occurrence}"
+        rows.append({"field": field, "value": value, "key": key})
+
     for line in path.read_text(encoding="utf-8").splitlines():
         parts = line.split("\t")
         if not parts:
             continue
         if parts[0] == "RESULT" and len(parts) >= 5:
-            rows.append({"field": "return-code", "value": parts[2], "key": parts[1]})
-            rows.append({"field": "policy-number", "value": str(Decimal(parts[3])), "key": parts[1]})
-            rows.append({"field": "abend", "value": parts[4], "key": parts[1]})
+            add("return-code", parts[2], parts[1])
+            add("policy-number", str(Decimal(parts[3])), parts[1])
+            add("abend", parts[4], parts[1])
         elif parts[0] == "SQL" and len(parts) >= 4:
-            rows.append({"field": f"sql:{parts[2]}", "value": str(Decimal(parts[3])), "key": parts[1]})
+            add(f"sql:{parts[2]}", str(Decimal(parts[3])), parts[1])
         elif parts[0] == "BIND" and len(parts) >= 4:
             _, separator, value = parts[3].partition("=")
             if not separator:
                 raise ValueError(f"malformed BIND row: {line}")
-            rows.append({"field": f"bind:{parts[2]}", "value": value, "key": parts[1]})
+            add(f"bind:{parts[2]}", value, parts[1])
     return rows
 
 

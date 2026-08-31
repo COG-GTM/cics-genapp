@@ -28,7 +28,7 @@ public class PolicyController {
         var image = ServiceContract.toImage(requestId, values);
         var result = engine.process(1, requiredLength(requestId), image);
         var response = ServiceContract.render(contentType, requestId, values,
-                result.returnCode(), result.policyNumber());
+                result.returnCode(), result.policyNumber(), result.lastChanged());
         var mediaType = contentType.toLowerCase(Locale.ROOT).contains("xml")
                 ? MediaType.APPLICATION_XML : MediaType.APPLICATION_JSON;
         return ResponseEntity.ok().contentType(mediaType).body(response.getBytes(StandardCharsets.UTF_8));

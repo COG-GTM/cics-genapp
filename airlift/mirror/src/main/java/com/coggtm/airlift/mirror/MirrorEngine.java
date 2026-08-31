@@ -23,8 +23,8 @@ public final class MirrorEngine {
     private static final int HEADER_LENGTH = 28;
     private static final int[] CUSTOMER_SET = {100_000_001, 100_000_100};
     private static final AtomicInteger DATABASES = new AtomicInteger();
+    private static final String DATABASE_TIMESTAMP = "2024-01-01-00.00.00.000000";
     private final Connection connection;
-    private final List<String> output = new ArrayList<>();
 
     public MirrorEngine() {
         try {
@@ -57,7 +57,7 @@ public final class MirrorEngine {
     }
 
     public void run(Path fixtureFile, Path outputFile) throws IOException {
-        output.clear();
+        var transcript = new ArrayList<String>();
         try (var reader = Files.newBufferedReader(fixtureFile, StandardCharsets.US_ASCII)) {
             String line;
             int fixture = 0;
@@ -72,33 +72,39 @@ public final class MirrorEngine {
                 int length = Integer.parseInt(line.substring(0, 5));
                 byte[] image = line.substring(5, 5 + CommareaCodec.IMAGE_LENGTH)
                         .getBytes(StandardCharsets.US_ASCII);
-                process(fixture, length, image);
+                process(fixture, length, image, transcript);
             }
         }
-        Files.write(outputFile, output, StandardCharsets.UTF_8);
+        Files.write(outputFile, transcript, StandardCharsets.UTF_8);
     }
 
     public MirrorResult process(int fixture, int length, byte[] image) {
+        return process(fixture, length, image, new ArrayList<>());
+    }
+
+    private MirrorResult process(int fixture, int length, byte[] image, List<String> output) {
         var requestId = charValue(image, "CA-REQUEST-ID", null);
         if (length == 0) {
-            return result(fixture, "00", "0000000000", "LGCA");
+            return result(fixture, "00", "0000000000", "LGCA", "", output);
         }
         if (length < HEADER_LENGTH) {
-            return result(fixture, "98", "0000000000", "");
+            return result(fixture, "98", "0000000000", "", "", output);
         }
         int required = requiredLength(requestId);
         // AIRLIFT-TRAP-4: base/src/lgapdb01.cbl:184-213 checks request-id before length.
         if (required == 0 || length < required) {
             // The naive rewrite collapses an unknown request id into "commarea too short".
-            return result(fixture, "98", "0000000000", "");
+            return result(fixture, "98", "0000000000", "", "", output);
         }
 
         var binds = new ArrayList<Bind>();
         long customer = CommareaCodec.decodeZoned(image, descriptor("CA-CUSTOMER-NUM"));
         int sqlCode;
         long policyNumber;
+        String lastChanged = "";
         try {
             policyNumber = insertPolicy(image, binds, customer);
+            lastChanged = readLastChanged(policyNumber);
             sqlCode = 0;
         } catch (SQLException exception) {
             if (isForeignKey(exception)) {
@@ -109,27 +115,27 @@ public final class MirrorEngine {
                 policyNumber = 0;
             }
         }
-        emitSql(fixture, "POLICY", sqlCode);
-        emitBinds(fixture, binds);
+        emitSql(output, fixture, "POLICY", sqlCode);
+        emitBinds(output, fixture, binds);
         if (sqlCode == -530) {
-            return result(fixture, "70", "0000000000", "");
+            return result(fixture, "70", "0000000000", "", "", output);
         }
         if (sqlCode != 0) {
-            return result(fixture, "90", "0000000000", "");
+            return result(fixture, "90", "0000000000", "", "", output);
         }
 
         var specific = new ArrayList<Bind>();
         appendSpecificBinds(image, requestId, length, policyNumber, specific);
         try {
             insertSpecific(requestId, image, length, policyNumber);
-            emitSql(fixture, table(requestId), 0);
+            emitSql(output, fixture, table(requestId), 0);
         } catch (SQLException exception) {
-            emitSql(fixture, table(requestId), -1);
-            emitBinds(fixture, specific);
-            return result(fixture, "90", Long.toString(policyNumber), "LGSQ");
+            emitSql(output, fixture, table(requestId), -1);
+            emitBinds(output, fixture, specific);
+            return result(fixture, "90", Long.toString(policyNumber), "", lastChanged, output);
         }
-        emitBinds(fixture, specific);
-        return result(fixture, "00", Long.toString(policyNumber), "");
+        emitBinds(output, fixture, specific);
+        return result(fixture, "00", Long.toString(policyNumber), "", lastChanged, output);
     }
 
     private int requiredLength(String requestId) {
@@ -169,7 +175,7 @@ public final class MirrorEngine {
             statement.setString(2, issueDate);
             statement.setString(3, expiryDate);
             statement.setString(4, policyType(charValue(image, "CA-REQUEST-ID", null)));
-            statement.setString(5, "2024-01-01-00.00.00.000000");
+            statement.setString(5, DATABASE_TIMESTAMP);
             statement.setLong(6, broker);
             statement.setString(7, reference);
             statement.setInt(8, payment);
@@ -218,7 +224,9 @@ public final class MirrorEngine {
                 binds.add(new Bind("ENDOWMENT", "SUMASSURED", Integer.toString(numberValue(image, "CA-E-SUM-ASSURED"))));
                 binds.add(charBind(image, "LIFEASSURED", "CA-E-LIFE-ASSURED"));
                 int padding = Math.max(0, length - (28 + 124));
-                // AIRLIFT-TRAP-2: base/src/lgapdb01.cbl:339-345 takes EIBCALEN-required bytes inclusively.
+                // AIRLIFT-TRAP-2: base/src/lgapdb01.cbl:339-345 copies exactly
+                // EIBCALEN - WS-REQUIRED-CA-LEN bytes; this rewrite treats that
+                // length as exclusive and copies one byte fewer.
                 int mirrorPadding = Math.max(0, padding - 1);
                 if (padding > 0) {
                     binds.add(new Bind("ENDOWMENT", "PADDINGDATA",
@@ -431,21 +439,35 @@ public final class MirrorEngine {
         return exception.getErrorCode() == 23506 || exception.getMessage().contains("REFERENTIAL");
     }
 
-    private void emitSql(int fixture, String table, int code) {
+    private String readLastChanged(long policyNumber) throws SQLException {
+        try (var statement = connection.prepareStatement(
+                "SELECT lastChanged FROM policy WHERE policyNumber = ?")) {
+            statement.setLong(1, policyNumber);
+            try (var rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    throw new SQLException("H2 did not return policy timestamp");
+                }
+                return rows.getString(1);
+            }
+        }
+    }
+
+    private void emitSql(List<String> output, int fixture, String table, int code) {
         output.add("SQL\t" + fixture + "\t" + table + "\t" + code);
     }
 
-    private void emitBinds(int fixture, List<Bind> binds) {
+    private void emitBinds(List<String> output, int fixture, List<Bind> binds) {
         for (var bind : binds) {
             output.add("BIND\t" + fixture + "\t" + bind.table() + "." + bind.column() + "\t"
                     + bind.column() + "=" + bind.value());
         }
     }
 
-    private MirrorResult result(int fixture, String code, String policyNumber, String abend) {
+    private MirrorResult result(int fixture, String code, String policyNumber, String abend,
+                                String lastChanged, List<String> output) {
         output.add("RESULT\t" + String.format("%04d", fixture) + "\t" + code + "\t"
                 + policyNumber + "\t" + abend);
-        return new MirrorResult(code, policyNumber, abend);
+        return new MirrorResult(code, policyNumber, abend, lastChanged);
     }
 
     private record Bind(String table, String column, String value) {
