@@ -1,0 +1,27 @@
+name: Airlift
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  airlift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GnuCOBOL
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gnucobol gcc python3
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build COBOL and fixtures
+        run: make -C airlift setup
+      - name: Test Java mirror
+        run: make -C airlift test
+      - name: Verify reference path
+        run: make -C airlift verify-reference

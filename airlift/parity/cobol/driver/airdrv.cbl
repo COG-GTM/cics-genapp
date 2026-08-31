@@ -1,0 +1,40 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. AIRDRV.
+       ENVIRONMENT DIVISION.
+       INPUT-OUTPUT SECTION.
+       FILE-CONTROL.
+           SELECT FIXTURE-FILE ASSIGN TO "airlift-fixtures.dat"
+               ORGANIZATION IS LINE SEQUENTIAL.
+       DATA DIVISION.
+       FILE SECTION.
+       FD FIXTURE-FILE.
+       01 FIXTURE-RECORD PIC X(32505).
+       WORKING-STORAGE SECTION.
+       01 DFHEIBLK IS EXTERNAL.
+          03 EIBCALEN PIC S9(4) COMP.
+          03 EIBTRNID PIC X(4).
+          03 EIBTRMID PIC X(4).
+          03 EIBTASKN PIC S9(7) COMP.
+       01 DFHCOMMAREA.
+          COPY LGCMAREA.
+       01 FIXTURE-NUM PIC 9(4) VALUE 0.
+       01 EIBCALEN-TEXT PIC X(5).
+       01 EOF-FLAG PIC X VALUE "N".
+       PROCEDURE DIVISION.
+           OPEN INPUT FIXTURE-FILE
+           PERFORM UNTIL EOF-FLAG = "Y"
+               READ FIXTURE-FILE
+                   AT END MOVE "Y" TO EOF-FLAG
+                   NOT AT END
+                       ADD 1 TO FIXTURE-NUM
+                       MOVE FIXTURE-RECORD(1:5) TO EIBCALEN-TEXT
+                       MOVE EIBCALEN-TEXT TO EIBCALEN
+                       MOVE FIXTURE-RECORD(6:32500) TO DFHCOMMAREA
+                       CALL "AIRBEGIN" USING FIXTURE-NUM
+                       CALL "LGAPOL01" USING DFHCOMMAREA
+                       CALL "AIRRESULT" USING FIXTURE-NUM
+                           CA-RETURN-CODE CA-POLICY-NUM
+               END-READ
+           END-PERFORM
+           CLOSE FIXTURE-FILE
+           GOBACK.
