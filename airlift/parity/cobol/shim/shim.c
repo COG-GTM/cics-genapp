@@ -8,6 +8,8 @@ static int fixture;
 static int identity = 1000000;
 static int customer_identity = 100000000;
 static int last_identity;
+static int policy_identity_before;
+static int policy_transaction_open;
 static char abend[5] = "";
 static char current_table[32];
 static char binds[64][8400];
@@ -60,6 +62,7 @@ void airbegin(const char *n) {
         if (n[i] >= '0' && n[i] <= '9') fixture = fixture * 10 + n[i] - '0';
     bind_count = 0;
     abend[0] = 0;
+    policy_transaction_open = 0;
 }
 void airresult(const char *n, const char *rc, const char *policy) {
     int i;
@@ -68,7 +71,16 @@ void airresult(const char *n, const char *rc, const char *policy) {
     for (i = 0; i < bind_count; i++) fprintf(out, "BIND\t%d\t%s\n", fixture, binds[i]);
     fflush(out);
 }
-void cicsabend(const char *code) { memcpy(abend, code, 4); abend[4] = 0; }
+void cicsabend(const char *code) {
+    memcpy(abend, code, 4);
+    abend[4] = 0;
+    if (!strncmp(code, "LGSQ", 4) && policy_transaction_open) {
+        /* LGAPDB01's LGSQ abend backs out the POLICY insert and its shim identity. */
+        identity = policy_identity_before;
+        last_identity = policy_identity_before;
+        policy_transaction_open = 0;
+    }
+}
 void cicsasktime(int *v) { put_number((char *)v, 4, 0); }
 void cicsformattime(int *v, char *date, char *time) {
     (void)v; memcpy(date, "01012024", 8); memcpy(time, "000000", 6);
@@ -123,8 +135,13 @@ void sqlexec(const char *table, int *sqlcode) {
     {
         int result = (customer && (customer < 100000001 || customer > 100000100)) ? -530 : 0;
         put_number((char *)sqlcode, 4, result);
-        if (result == 0 && !strncmp(table, "POLICY", 6))
+        if (result == 0 && !strncmp(table, "POLICY", 6)) {
+            policy_identity_before = identity;
             last_identity = ++identity;
+            policy_transaction_open = 1;
+        }
+        if (result == 0 && strncmp(table, "POLICY", 6))
+            policy_transaction_open = 0;
         if (result == 0 && !strncmp(table, "CUSTOMER", 8) && !has_customer_number)
             last_identity = ++customer_identity;
     }

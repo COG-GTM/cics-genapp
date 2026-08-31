@@ -102,11 +102,15 @@ public final class MirrorEngine {
         int sqlCode;
         long policyNumber;
         String lastChanged = "";
+        boolean transactionOpen = false;
         try {
+            connection.setAutoCommit(false);
+            transactionOpen = true;
             policyNumber = insertPolicy(image, binds, customer);
             lastChanged = readLastChanged(policyNumber);
             sqlCode = 0;
         } catch (SQLException exception) {
+            rollback(transactionOpen);
             if (isForeignKey(exception)) {
                 sqlCode = -530;
                 policyNumber = 0;
@@ -128,11 +132,16 @@ public final class MirrorEngine {
         appendSpecificBinds(image, requestId, length, policyNumber, specific);
         try {
             insertSpecific(requestId, image, length, policyNumber);
+            connection.commit();
+            connection.setAutoCommit(true);
             emitSql(output, fixture, table(requestId), 0);
         } catch (SQLException exception) {
+            rollback(transactionOpen);
             emitSql(output, fixture, table(requestId), -1);
             emitBinds(output, fixture, specific);
-            return result(fixture, "90", Long.toString(policyNumber), "", lastChanged, output);
+            // AIRLIFT-ABEND: base/src/lgapdb01.cbl:389-395 abends LGSQ after
+            // a subtype failure so CICS backs out the POLICY insert.
+            return result(fixture, "90", Long.toString(policyNumber), "LGSQ", lastChanged, output);
         }
         emitBinds(output, fixture, specific);
         return result(fixture, "00", Long.toString(policyNumber), "", lastChanged, output);
@@ -437,6 +446,23 @@ public final class MirrorEngine {
 
     private boolean isForeignKey(SQLException exception) {
         return exception.getErrorCode() == 23506 || exception.getMessage().contains("REFERENTIAL");
+    }
+
+    private void rollback(boolean transactionOpen) {
+        if (!transactionOpen) {
+            return;
+        }
+        try {
+            connection.rollback();
+        } catch (SQLException exception) {
+            throw new IllegalStateException("cannot roll back failed subtype transaction", exception);
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException exception) {
+                throw new IllegalStateException("cannot restore H2 autocommit", exception);
+            }
+        }
     }
 
     private String readLastChanged(long policyNumber) throws SQLException {
